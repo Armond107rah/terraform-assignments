@@ -1,0 +1,31 @@
+version: 0.2
+
+env:
+  exported-variables:
+    - IMAGE_URI_LATEST
+    - IMAGE_URI_SHA
+
+phases:
+  pre_build:
+    commands:
+      - echo "Logging in to ECR..."
+      - aws --version
+      - 'aws ecr get-login-password --region "$AWS_DEFAULT_REGION" | docker login --username AWS --password-stdin "$ECR_REPOSITORY"'
+      - 'COMMIT_SHA="$(echo "$CODEBUILD_RESOLVED_SOURCE_VERSION" | cut -c1-7)"'
+      - 'IMAGE_URI_SHA="${ECR_REPOSITORY}:${COMMIT_SHA}"'
+      - 'IMAGE_URI_LATEST="${ECR_REPOSITORY}:latest"'
+      - 'echo "Commit SHA tag: ${IMAGE_URI_SHA}"'
+  build:
+    commands:
+      - echo "Building Docker image..."
+      - 'docker build -t "$IMAGE_URI_SHA" -t "$IMAGE_URI_LATEST" .'
+  post_build:
+    commands:
+      - echo "Pushing images to ECR..."
+      - 'docker push "$IMAGE_URI_SHA"'
+      - 'docker push "$IMAGE_URI_LATEST"'
+      - echo "Writing imagedefinitions.json for ECS deploy..."
+      - printf '[{"name":"%s","imageUri":"%s"}]' "$CONTAINER_NAME" "$IMAGE_URI_LATEST" > imagedefinitions.json
+artifacts:
+  files:
+    - imagedefinitions.json
